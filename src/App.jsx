@@ -1,122 +1,151 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import React, { useState, useEffect } from 'react';
+import { authSession } from './services/authSession';
+import { authService } from './services/auth.service';
+import Login from './pages/management/Login';
+import ManagementLayout from './layouts/ManagementLayout';
 
-function App() {
-  const [count, setCount] = useState(0)
+export default function App() {
+  const [isAuthenticated, setIsAuthenticated] = useState(
+    authSession.isAuthenticated() && authSession.isAdminOrStaff()
+  );
+  const [currentUser, setCurrentUser] = useState(authSession.getUser());
+  const [checkingAuth, setCheckingAuth] = useState(true);
+
+  // Khởi tạo kiểm tra phiên đăng nhập và đồng bộ profile mới nhất
+  useEffect(() => {
+    const initAuth = async () => {
+      if (authSession.isAuthenticated()) {
+        try {
+          const freshUser = await authService.getCurrentUser();
+          const roles = freshUser.roles || [];
+          const hasAdmin = roles.some((r) =>
+            ['admin', 'staff'].includes(String(r).toLowerCase())
+          );
+
+          if (hasAdmin) {
+            setCurrentUser(freshUser);
+            setIsAuthenticated(true);
+          } else {
+            authSession.clearSession();
+            setIsAuthenticated(false);
+            setCurrentUser(null);
+          }
+        } catch {
+          // Nếu token hết hạn hoặc không hợp lệ
+          if (!authSession.isAuthenticated()) {
+            setIsAuthenticated(false);
+            setCurrentUser(null);
+          }
+        }
+      } else {
+        setIsAuthenticated(false);
+        setCurrentUser(null);
+      }
+      setCheckingAuth(false);
+    };
+
+    initAuth();
+
+    // Lắng nghe các sự kiện hết hạn phiên hoặc đăng xuất
+    const handleAuthExpired = () => {
+      setIsAuthenticated(false);
+      setCurrentUser(null);
+    };
+
+    const handleAuthLogout = () => {
+      setIsAuthenticated(false);
+      setCurrentUser(null);
+    };
+
+    window.addEventListener('auth:expired', handleAuthExpired);
+    window.addEventListener('auth:logout', handleAuthLogout);
+
+    return () => {
+      window.removeEventListener('auth:expired', handleAuthExpired);
+      window.removeEventListener('auth:logout', handleAuthLogout);
+    };
+  }, []);
+
+  // Cơ chế Trap Back Button: Ngăn chặn Back button quay lại màn hình Login sau khi đã đăng nhập
+  useEffect(() => {
+    if (isAuthenticated) {
+      window.history.pushState({ page: 'admin-dashboard' }, '', window.location.pathname);
+
+      const handlePopState = (event) => {
+        if (authSession.isAuthenticated()) {
+          // Đẩy lại state để giữ người dùng tại dashboard
+          window.history.pushState(
+            { page: 'admin-dashboard' },
+            '',
+            window.location.pathname
+          );
+        }
+      };
+
+      window.addEventListener('popstate', handlePopState);
+      return () => {
+        window.removeEventListener('popstate', handlePopState);
+      };
+    }
+  }, [isAuthenticated]);
+
+  const handleLoginSuccess = (user) => {
+    setCurrentUser(user);
+    setIsAuthenticated(true);
+    // Thay thế lịch sử điều hướng
+    window.history.replaceState(
+      { page: 'admin-dashboard' },
+      '',
+      window.location.pathname
+    );
+  };
+
+  const handleLogoutSuccess = () => {
+    setIsAuthenticated(false);
+    setCurrentUser(null);
+  };
+
+  if (checkingAuth) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          width: '100%',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: '#0b1329',
+          color: '#ffffff',
+          fontFamily: 'var(--font-sans)',
+        }}
+      >
+        <div style={{ textAlign: 'center' }}>
+          <div
+            className="animate-spin"
+            style={{
+              width: '36px',
+              height: '36px',
+              border: '3px solid rgba(5, 150, 105, 0.2)',
+              borderTopColor: '#059669',
+              borderRadius: '50%',
+              margin: '0 auto 16px auto',
+            }}
+          />
+          <div style={{ fontSize: '14px', color: '#94a3b8' }}>
+            Đang khởi động phiên làm việc SportSlot Admin...
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
+      {isAuthenticated ? (
+        <ManagementLayout user={currentUser} onLogout={handleLogoutSuccess} />
+      ) : (
+        <Login onLoginSuccess={handleLoginSuccess} />
+      )}
     </>
-  )
+  );
 }
-
-export default App

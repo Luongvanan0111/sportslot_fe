@@ -1,0 +1,166 @@
+/**
+ * API Client chuẩn hóa bọc Fetch API với tự động gán Bearer Token,
+ * 401 Auto Refresh Token Interceptor có hàng đợi và trích xuất thông điệp tiếng Anh trực tiếp.
+ */
+import { authSession } from './authSession';
+
+const rawBaseUrl =
+  import.meta.env.VITE_API_URL ||
+  import.meta.env.VITE_API_BASE_URL ||
+  'http://localhost:8000';
+
+const API_BASE_URL = rawBaseUrl ? rawBaseUrl.replace(/\/+$/, '') : '';
+
+let isRefreshing = false;
+let failedQueue = [];
+
+const processQueue = (error, token = null) => {
+  failedQueue.forEach((prom) => {
+    if (error) {
+      prom.reject(error);
+    } else {
+      prom.resolve(token);
+    }
+  });
+  failedQueue = [];
+};
+
+/**
+ * Thực hiện làm mới Access Token độc lập (không đi qua Interceptor để tránh lặp vô hạn).
+ */
+const performRefreshToken = async () => {
+  const refreshToken = authSession.getRefreshToken();
+  if (!refreshToken) {
+    throw new Error('No refresh token available');
+  }
+
+  const response = await fetch(`${API_BASE_URL}/api/v1/auth/refresh-token`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+  });
+
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok || !data?.success) {
+    const errorMsg = data?.message || 'Session expired. Please sign in again.';
+    const err = new Error(errorMsg);
+    err.status = response.status;
+    err.data = data;
+    throw err;
+  }
+
+  const newTokens = data.data;
+  authSession.setSession(
+    newTokens.access_token,
+    newTokens.refresh_token,
+    newTokens.user
+  );
+  return newTokens.access_token;
+};
+
+/**
+ * Hàm apiClient chuẩn toàn ứng dụng.
+ * @param {string} endpoint - Đường dẫn API (ví dụ: '/api/v1/auth/sign-in')
+ * @param {object} options - Cấu hình fetch (method, body, headers, params, v.v.)
+ */
+export async function apiClient(endpoint, options = {}) {
+  const { params, headers = {}, ...customConfig } = options;
+
+  let url = endpoint.startsWith('http') ? endpoint : `${API_BASE_URL}${endpoint}`;
+  if (params && Object.keys(params).length > 0) {
+    const searchParams = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') {
+        searchParams.append(key, String(value));
+      }
+    });
+    const queryString = searchParams.toString();
+    if (queryString) {
+      url += (url.includes('?') ? '&' : '?') + queryString;
+    }
+  }
+
+  const token = authSession.getAccessToken();
+  const requestHeaders = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    ...headers,
+  };
+
+  if (token && !requestHeaders.Authorization) {
+    requestHeaders.Authorization = `Bearer ${token}`;
+  }
+
+  const config = {
+    ...customConfig,
+    headers: requestHeaders,
+  };
+
+  try {
+    const response = await fetch(url, config);
+
+    // Xử lý mã lỗi 401 Unauthorized (Auto Refresh Token)
+    if (
+      response.status === 401 &&
+      !endpoint.includes('/api/v1/auth/sign-in') &&
+      !endpoint.includes('/api/v1/auth/refresh-token')
+    ) {
+      if (isRefreshing) {
+        // Đã có request khác đang thực hiện refresh, đẩy request này vào hàng đợi
+        return new Promise((resolve, reject) => {
+          failedQueue.push({ resolve, reject });
+        })
+          .then((newToken) => {
+            config.headers.Authorization = `Bearer ${newToken}`;
+            return apiClient(endpoint, options);
+          })
+          .catch((err) => Promise.reject(err));
+      }
+
+      isRefreshing = true;
+
+      try {
+        const newToken = await performRefreshToken();
+        processQueue(null, newToken);
+
+        // Thực hiện lại request ban đầu với token mới
+        config.headers.Authorization = `Bearer ${newToken}`;
+        return apiClient(endpoint, options);
+      } catch (refreshErr) {
+        processQueue(refreshErr, null);
+        authSession.clearSession();
+        window.dispatchEvent(new CustomEvent('auth:expired'));
+        throw refreshErr;
+      } finally {
+        isRefreshing = false;
+      }
+    }
+
+    // Đọc JSON response
+    const data = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      const fallbackMsg =
+        response.status === 401
+          ? 'Unauthorized access'
+          : response.status === 403
+          ? 'Forbidden access'
+          : response.status === 404
+          ? 'Resource not found'
+          : 'Request failed. Please try again.';
+
+      const errorMessage = data?.message || fallbackMsg;
+      const error = new Error(errorMessage);
+      error.status = response.status;
+      error.data = data;
+      throw error;
+    }
+
+    return data;
+  } catch (error) {
+    throw error;
+  }
+}
