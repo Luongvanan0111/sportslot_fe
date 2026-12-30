@@ -1,5 +1,3 @@
-import React from 'react';
-
 export const IconSearch = ({ size = 18, color = 'currentColor', className = '', ...props }) => (
   <svg
     width={size}

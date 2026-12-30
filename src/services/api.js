@@ -67,7 +67,7 @@ const performRefreshToken = async () => {
  * @param {object} options - Cấu hình fetch (method, body, headers, params, v.v.)
  */
 export async function apiClient(endpoint, options = {}) {
-  const { params, headers = {}, ...customConfig } = options;
+  const { params, headers = {}, _retry = false, ...customConfig } = options;
 
   let url = endpoint.startsWith('http') ? endpoint : `${API_BASE_URL}${endpoint}`;
   if (params && Object.keys(params).length > 0) {
@@ -99,68 +99,76 @@ export async function apiClient(endpoint, options = {}) {
     headers: requestHeaders,
   };
 
-  try {
-    const response = await fetch(url, config);
+  const response = await fetch(url, config);
 
-    // Xử lý mã lỗi 401 Unauthorized (Auto Refresh Token)
-    if (
-      response.status === 401 &&
-      !endpoint.includes('/api/v1/auth/sign-in') &&
-      !endpoint.includes('/api/v1/auth/refresh-token')
-    ) {
-      if (isRefreshing) {
-        // Đã có request khác đang thực hiện refresh, đẩy request này vào hàng đợi
-        return new Promise((resolve, reject) => {
-          failedQueue.push({ resolve, reject });
+  // Xử lý mã lỗi 401 Unauthorized (Auto Refresh Token, chỉ retry tối đa 1 lần)
+  if (
+    response.status === 401 &&
+    !_retry &&
+    !endpoint.includes('/api/v1/auth/sign-in') &&
+    !endpoint.includes('/api/v1/auth/refresh-token') &&
+    !endpoint.includes('/api/v1/auth/logout')
+  ) {
+    if (isRefreshing) {
+      // Đã có request khác đang thực hiện refresh, đẩy request này vào hàng đợi
+      return new Promise((resolve, reject) => {
+        failedQueue.push({ resolve, reject });
+      }).then((newToken) =>
+        apiClient(endpoint, {
+          ...options,
+          _retry: true,
+          headers: {
+            ...headers,
+            Authorization: `Bearer ${newToken}`,
+          },
         })
-          .then((newToken) => {
-            config.headers.Authorization = `Bearer ${newToken}`;
-            return apiClient(endpoint, options);
-          })
-          .catch((err) => Promise.reject(err));
-      }
-
-      isRefreshing = true;
-
-      try {
-        const newToken = await performRefreshToken();
-        processQueue(null, newToken);
-
-        // Thực hiện lại request ban đầu với token mới
-        config.headers.Authorization = `Bearer ${newToken}`;
-        return apiClient(endpoint, options);
-      } catch (refreshErr) {
-        processQueue(refreshErr, null);
-        authSession.clearSession();
-        window.dispatchEvent(new CustomEvent('auth:expired'));
-        throw refreshErr;
-      } finally {
-        isRefreshing = false;
-      }
+      );
     }
 
-    // Đọc JSON response
-    const data = await response.json().catch(() => null);
+    isRefreshing = true;
 
-    if (!response.ok) {
-      const fallbackMsg =
-        response.status === 401
-          ? 'Unauthorized access'
-          : response.status === 403
-          ? 'Forbidden access'
-          : response.status === 404
-          ? 'Resource not found'
-          : 'Request failed. Please try again.';
+    try {
+      const newToken = await performRefreshToken();
+      processQueue(null, newToken);
 
-      const errorMessage = data?.message || fallbackMsg;
-      const error = new Error(errorMessage);
-      error.status = response.status;
-      error.data = data;
-      throw error;
+      // Thực hiện lại request ban đầu với token mới
+      return apiClient(endpoint, {
+        ...options,
+        _retry: true,
+        headers: {
+          ...headers,
+          Authorization: `Bearer ${newToken}`,
+        },
+      });
+    } catch (refreshErr) {
+      processQueue(refreshErr, null);
+      authSession.clearSession();
+      window.dispatchEvent(new CustomEvent('auth:expired'));
+      throw refreshErr;
+    } finally {
+      isRefreshing = false;
     }
+  }
 
-    return data;
-  } catch (error) {
+  // Đọc JSON response
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    const fallbackMsg =
+      response.status === 401
+        ? 'Unauthorized access'
+        : response.status === 403
+        ? 'Forbidden access'
+        : response.status === 404
+        ? 'Resource not found'
+        : 'Request failed. Please try again.';
+
+    const errorMessage = data?.message || fallbackMsg;
+    const error = new Error(errorMessage);
+    error.status = response.status;
+    error.data = data;
     throw error;
   }
+
+  return data;
 }

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { authService } from '../../services/auth.service';
 import {
   IconLock,
@@ -6,7 +6,6 @@ import {
   IconEye,
   IconEyeOff,
   IconAlertCircle,
-  IconCheck,
 } from '../../components/icons';
 
 export default function Login({ onLoginSuccess }) {
@@ -125,7 +124,7 @@ export default function Login({ onLoginSuccess }) {
               margin: 0,
             }}
           >
-            Đăng nhập quyền quản trị hệ thống
+            Sign in to the Admin Portal
           </p>
         </div>
 
@@ -165,7 +164,7 @@ export default function Login({ onLoginSuccess }) {
                 marginBottom: '6px',
               }}
             >
-              Tài khoản hoặc Email
+              Username or Email
             </label>
             <div
               style={{
@@ -189,7 +188,7 @@ export default function Login({ onLoginSuccess }) {
                 type="text"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="admin@sportslot.vn hoặc admin"
+                placeholder="admin@sportslot.vn or admin"
                 autoComplete="username"
                 disabled={loading}
                 style={{
@@ -224,7 +223,7 @@ export default function Login({ onLoginSuccess }) {
                 marginBottom: '6px',
               }}
             >
-              Mật khẩu
+              Password
             </label>
             <div
               style={{
@@ -248,7 +247,7 @@ export default function Login({ onLoginSuccess }) {
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Nhập mật khẩu quản trị"
+                placeholder="Enter administrator password"
                 autoComplete="current-password"
                 disabled={loading}
                 style={{
@@ -326,10 +325,10 @@ export default function Login({ onLoginSuccess }) {
                     borderRadius: '50%',
                   }}
                 />
-                Đang xác thực...
+                Signing in...
               </>
             ) : (
-              'Đăng nhập vào Hệ thống'
+              'Sign In'
             )}
           </button>
         </form>

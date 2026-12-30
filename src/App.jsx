@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { authSession } from './services/authSession';
 import { authService } from './services/auth.service';
 import Login from './pages/management/Login';
@@ -67,13 +67,14 @@ export default function App() {
   }, []);
 
   // Cơ chế Trap Back Button: Ngăn chặn Back button quay lại màn hình Login sau khi đã đăng nhập
+  // nhưng vẫn cho phép quay lại từ subview (ví dụ Role Detail -> Role List)
   useEffect(() => {
     if (isAuthenticated) {
       window.history.pushState({ page: 'admin-dashboard' }, '', window.location.pathname);
 
       const handlePopState = (event) => {
-        if (authSession.isAuthenticated()) {
-          // Đẩy lại state để giữ người dùng tại dashboard
+        if (authSession.isAuthenticated() && event.state?.page !== 'admin-dashboard') {
+          // Đẩy lại state để giữ người dùng tại dashboard, không tụt về trang Login
           window.history.pushState(
             { page: 'admin-dashboard' },
             '',
@@ -132,7 +133,7 @@ export default function App() {
             }}
           />
           <div style={{ fontSize: '14px', color: '#94a3b8' }}>
-            Đang khởi động phiên làm việc SportSlot Admin...
+            Starting SportSlot Admin session...
           </div>
         </div>
       </div>

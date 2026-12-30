@@ -1,23 +1,34 @@
-import React, { useState } from 'react';
+import { useState, useCallback } from 'react';
 import {
   IconBarChart,
   IconShield,
-  IconFileText,
   IconLogOut,
-  IconUser,
 } from '../components/icons';
 import { authService } from '../services/auth.service';
+import ToastContainer from '../components/Toast';
 import Dashboard from '../pages/management/Dashboard';
+import RolePermissionManagement from '../pages/management/RolePermissionManagement';
 
 export default function ManagementLayout({ user, onLogout }) {
   const [activeTab, setActiveTab] = useState('overview');
   const [loggingOut, setLoggingOut] = useState(false);
+  const [toasts, setToasts] = useState([]);
 
-  const displayName =
-    user?.profile?.full_name || user?.username || 'SportSlot Administrator';
-  const email = user?.email || 'admin@sportslot.vn';
-  const roleTitle =
-    user?.roles && user.roles.length > 0 ? user.roles[0].toUpperCase() : 'ADMIN';
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const showToast = useCallback((message, type = 'info') => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev, { id, message, type }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4000);
+  }, []);
+
+  const displayName = user?.username ?? '';
+  const email = user?.email ?? '';
+  const avatarInitial = displayName ? displayName.charAt(0).toUpperCase() : '';
 
   const handleLogout = async () => {
     if (loggingOut) return;
@@ -35,9 +46,8 @@ export default function ManagementLayout({ user, onLogout }) {
   };
 
   const navItems = [
-    { id: 'overview', label: 'Tổng quan', icon: IconBarChart, title: 'Tổng quan hệ thống' },
-    { id: 'roles', label: 'Vai trò & Quyền', icon: IconShield, title: 'Quản lý Vai trò & Quyền hạn' },
-    { id: 'terms', label: 'Điều khoản', icon: IconFileText, title: 'Quản trị Điều khoản Dịch vụ' },
+    { id: 'overview', label: 'Dashboard', icon: IconBarChart, title: 'Dashboard' },
+    { id: 'roles', label: 'Roles & Permissions', icon: IconShield, title: 'Roles & Permissions Management' },
   ];
 
   const currentTabItem = navItems.find((item) => item.id === activeTab) || navItems[0];
@@ -126,7 +136,7 @@ export default function ManagementLayout({ user, onLogout }) {
                 letterSpacing: '0.6px',
               }}
             >
-              Quản trị chính
+              Administration
             </div>
             <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
               {navItems.map((item) => {
@@ -212,7 +222,7 @@ export default function ManagementLayout({ user, onLogout }) {
                 flexShrink: 0,
               }}
             >
-              {displayName.charAt(0).toUpperCase()}
+              {avatarInitial}
             </div>
             <div style={{ overflow: 'hidden' }}>
               <div
@@ -276,7 +286,7 @@ export default function ManagementLayout({ user, onLogout }) {
             }}
           >
             <IconLogOut size={16} />
-            {loggingOut ? 'Đang đăng xuất...' : 'Đăng xuất'}
+            {loggingOut ? 'Signing out...' : 'Sign Out'}
           </button>
         </div>
       </aside>
@@ -316,68 +326,6 @@ export default function ManagementLayout({ user, onLogout }) {
           >
             {currentTabItem.title}
           </h1>
-
-          {/* Bên phải: Badge profile người dùng kèm pill màu xanh Admin */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '12px',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '6px 12px',
-                backgroundColor: '#f8fafc',
-                borderRadius: '8px',
-                border: '1px solid #e2e8f0',
-              }}
-            >
-              <div
-                style={{
-                  width: '28px',
-                  height: '28px',
-                  borderRadius: '50%',
-                  backgroundColor: '#e0f2fe',
-                  color: '#0284c7',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontWeight: '600',
-                  fontSize: '13px',
-                }}
-              >
-                {displayName.charAt(0).toUpperCase()}
-              </div>
-              <span
-                style={{
-                  fontSize: '13.5px',
-                  fontWeight: '600',
-                  color: '#1e293b',
-                }}
-              >
-                {displayName}
-              </span>
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontWeight: '700',
-                  color: '#0284c7',
-                  backgroundColor: '#f0f9ff',
-                  border: '1px solid #bae6fd',
-                  padding: '2px 8px',
-                  borderRadius: '12px',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.4px',
-                }}
-              >
-                {roleTitle}
-              </span>
-            </div>
-          </div>
         </header>
 
         {/* Nội dung chính của tab đang chọn */}
@@ -389,53 +337,14 @@ export default function ManagementLayout({ user, onLogout }) {
             overflowY: 'auto',
           }}
         >
-          {activeTab === 'overview' && (
-            <Dashboard user={user} onNavigateTab={setActiveTab} />
-          )}
+          {activeTab === 'overview' && <Dashboard />}
 
           {activeTab === 'roles' && (
-            <div
-              style={{
-                backgroundColor: '#ffffff',
-                borderRadius: '12px',
-                border: '1px solid #e2e8f0',
-                padding: '32px',
-                textAlign: 'center',
-                color: '#64748b',
-              }}
-            >
-              <IconShield size={48} color="#059669" style={{ marginBottom: '16px' }} />
-              <h2 style={{ fontSize: '18px', fontWeight: '600', color: '#0f172a', margin: '0 0 8px 0' }}>
-                Phân hệ Quản lý Vai trò & Quyền hạn
-              </h2>
-              <p style={{ margin: 0, fontSize: '14px' }}>
-                Sẵn sàng kết nối API ở Giai đoạn 2 và 3 theo lộ trình tích hợp.
-              </p>
-            </div>
-          )}
-
-          {activeTab === 'terms' && (
-            <div
-              style={{
-                backgroundColor: '#ffffff',
-                borderRadius: '12px',
-                border: '1px solid #e2e8f0',
-                padding: '32px',
-                textAlign: 'center',
-                color: '#64748b',
-              }}
-            >
-              <IconFileText size={48} color="#0284c7" style={{ marginBottom: '16px' }} />
-              <h2 style={{ fontSize: '18px', fontWeight: '600', color: '#0f172a', margin: '0 0 8px 0' }}>
-                Phân hệ Quản trị Điều khoản Dịch vụ
-              </h2>
-              <p style={{ margin: 0, fontSize: '14px' }}>
-                Sẵn sàng kết nối API ở Giai đoạn 2 và 4 theo lộ trình tích hợp.
-              </p>
-            </div>
+            <RolePermissionManagement showToast={showToast} />
           )}
         </main>
       </div>
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }
