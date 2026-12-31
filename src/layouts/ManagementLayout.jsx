@@ -1,18 +1,52 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import {
   IconBarChart,
   IconShield,
+  IconFileText,
   IconLogOut,
 } from '../components/icons';
 import { authService } from '../services/auth.service';
 import ToastContainer from '../components/Toast';
 import Dashboard from '../pages/management/Dashboard';
 import RolePermissionManagement from '../pages/management/RolePermissionManagement';
+import TermManagement from '../pages/management/TermManagement';
+
+const TAB_PATHS = {
+  overview: '/admin/dashboard',
+  roles: '/admin/roles',
+  terms: '/admin/terms',
+};
+
+const pathToTab = (pathname) => {
+  const clean = (pathname || '').replace(/\/+$/, '') || '/';
+  if (/^\/admin\/roles(\/\d+)?$/.test(clean)) return 'roles';
+  if (clean === '/admin/terms') return 'terms';
+  return 'overview';
+};
 
 export default function ManagementLayout({ user, onLogout }) {
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState(() => pathToTab(window.location.pathname));
   const [loggingOut, setLoggingOut] = useState(false);
   const [toasts, setToasts] = useState([]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setActiveTab(pathToTab(window.location.pathname));
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const handleSelectTab = useCallback((tabId) => {
+    setActiveTab(tabId);
+    const targetPath = TAB_PATHS[tabId] || TAB_PATHS.overview;
+    if (window.location.pathname !== targetPath) {
+      const nextState = { page: 'admin-dashboard', tab: tabId };
+      window.history.pushState(nextState, '', targetPath);
+      window.dispatchEvent(new PopStateEvent('popstate', { state: nextState }));
+    }
+  }, []);
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -48,6 +82,7 @@ export default function ManagementLayout({ user, onLogout }) {
   const navItems = [
     { id: 'overview', label: 'Dashboard', icon: IconBarChart, title: 'Dashboard' },
     { id: 'roles', label: 'Roles & Permissions', icon: IconShield, title: 'Roles & Permissions Management' },
+    { id: 'terms', label: 'Terms of Service', icon: IconFileText, title: 'Terms of Service Management' },
   ];
 
   const currentTabItem = navItems.find((item) => item.id === activeTab) || navItems[0];
@@ -146,7 +181,7 @@ export default function ManagementLayout({ user, onLogout }) {
                   <li key={item.id} style={{ marginBottom: '4px' }}>
                     <button
                       type="button"
-                      onClick={() => setActiveTab(item.id)}
+                      onClick={() => handleSelectTab(item.id)}
                       style={{
                         width: '100%',
                         display: 'flex',
@@ -341,6 +376,10 @@ export default function ManagementLayout({ user, onLogout }) {
 
           {activeTab === 'roles' && (
             <RolePermissionManagement showToast={showToast} />
+          )}
+
+          {activeTab === 'terms' && (
+            <TermManagement showToast={showToast} />
           )}
         </main>
       </div>

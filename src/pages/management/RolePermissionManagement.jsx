@@ -17,6 +17,11 @@ import {
 
 const SYSTEM_ROLES = new Set(['admin', 'owner', 'user']);
 
+const getRoleIdFromPath = (pathname) => {
+  const match = (pathname || '').match(/^\/admin\/roles\/(\d+)\/?$/);
+  return match ? Number(match[1]) : null;
+};
+
 const isSystemRole = (role) => {
   if (!role) return false;
   return Boolean(role.is_system) || SYSTEM_ROLES.has(String(role.name || '').toLowerCase());
@@ -111,6 +116,30 @@ export default function RolePermissionManagement({ showToast }) {
 
         setRoles(rolesList);
         setAllPermissions(permsList);
+
+        const initialRoleId = getRoleIdFromPath(window.location.pathname);
+        if (initialRoleId) {
+          try {
+            const detailRes = await roleService.getRoleDetail(initialRoleId);
+            if (cancelled) return;
+            const detail = detailRes?.data;
+            if (detail) {
+              const rolePerms = Array.isArray(detail.permissions) ? detail.permissions : [];
+              const permIdSet = new Set(rolePerms.map((p) => p.id));
+              setSelectedRole(detail);
+              setSelectedPermIds(permIdSet);
+              setInitialPermIds(new Set(permIdSet));
+            }
+          } catch {
+            if (!cancelled) {
+              window.history.replaceState(
+                { page: 'admin-dashboard', tab: 'roles' },
+                '',
+                '/admin/roles'
+              );
+            }
+          }
+        }
       } catch (err) {
         if (cancelled) return;
         const msg = err.message || 'Failed to load roles and permissions.';
@@ -127,18 +156,52 @@ export default function RolePermissionManagement({ showToast }) {
     };
   }, [showToast]);
 
-  // Lắng nghe nút Back trình duyệt để quay về View 1 từ View 2
+  // Đồng bộ View 1 / View 2 khi người dùng bấm Back / Forward hoặc chọn lại tab Roles
   useEffect(() => {
-    const handlePopState = (event) => {
-      if (selectedRole && event.state?.subview !== 'role-detail') {
-        pushedHistoryRef.current = false;
-        setSelectedRole(null);
-        setPermSearch('');
+    let cancelled = false;
+
+    const handlePopState = async () => {
+      const roleIdFromUrl = getRoleIdFromPath(window.location.pathname);
+      if (!roleIdFromUrl) {
+        if (selectedRole) {
+          pushedHistoryRef.current = false;
+          setSelectedRole(null);
+          setPermSearch('');
+        }
+        return;
+      }
+
+      if (selectedRole?.id !== roleIdFromUrl) {
+        try {
+          const res = await roleService.getRoleDetail(roleIdFromUrl);
+          if (cancelled) return;
+          const detail = res?.data;
+          if (detail) {
+            const rolePerms = Array.isArray(detail.permissions) ? detail.permissions : [];
+            const permIdSet = new Set(rolePerms.map((p) => p.id));
+            setSelectedRole(detail);
+            setSelectedPermIds(permIdSet);
+            setInitialPermIds(new Set(permIdSet));
+            setPermSearch('');
+          }
+        } catch {
+          if (!cancelled) {
+            setSelectedRole(null);
+            window.history.replaceState(
+              { page: 'admin-dashboard', tab: 'roles' },
+              '',
+              '/admin/roles'
+            );
+          }
+        }
       }
     };
 
     window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('popstate', handlePopState);
+    };
   }, [selectedRole]);
 
   const handleOpenRoleDetail = async (role) => {
@@ -155,9 +218,9 @@ export default function RolePermissionManagement({ showToast }) {
       setInitialPermIds(new Set(permIdSet));
 
       window.history.pushState(
-        { page: 'admin-dashboard', subview: 'role-detail', roleId: detail.id },
+        { page: 'admin-dashboard', tab: 'roles', subview: 'role-detail', roleId: detail.id },
         '',
-        window.location.pathname
+        `/admin/roles/${detail.id}`
       );
       pushedHistoryRef.current = true;
     } catch (err) {
@@ -174,6 +237,11 @@ export default function RolePermissionManagement({ showToast }) {
     } else {
       setSelectedRole(null);
       setPermSearch('');
+      window.history.replaceState(
+        { page: 'admin-dashboard', tab: 'roles' },
+        '',
+        '/admin/roles'
+      );
     }
   };
 

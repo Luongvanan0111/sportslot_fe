@@ -4,6 +4,13 @@ import { authService } from './services/auth.service';
 import Login from './pages/management/Login';
 import ManagementLayout from './layouts/ManagementLayout';
 
+const normalizeAdminPath = (pathname) => {
+  const clean = (pathname || '').replace(/\/+$/, '') || '/';
+  if (/^\/admin\/roles(\/\d+)?$/.test(clean)) return clean;
+  if (clean === '/admin/terms') return '/admin/terms';
+  return '/admin/dashboard';
+};
+
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(
     authSession.isAuthenticated() && authSession.isAdminOrStaff()
@@ -66,44 +73,51 @@ export default function App() {
     };
   }, []);
 
-  // Cơ chế Trap Back Button: Ngăn chặn Back button quay lại màn hình Login sau khi đã đăng nhập
-  // nhưng vẫn cho phép quay lại từ subview (ví dụ Role Detail -> Role List)
+  // Đồng bộ Clean URL và Trap Back Button sau khi kiểm tra phiên xong
   useEffect(() => {
-    if (isAuthenticated) {
-      window.history.pushState({ page: 'admin-dashboard' }, '', window.location.pathname);
+    if (checkingAuth) return;
 
-      const handlePopState = (event) => {
-        if (authSession.isAuthenticated() && event.state?.page !== 'admin-dashboard') {
-          // Đẩy lại state để giữ người dùng tại dashboard, không tụt về trang Login
-          window.history.pushState(
-            { page: 'admin-dashboard' },
-            '',
-            window.location.pathname
-          );
-        }
-      };
-
-      window.addEventListener('popstate', handlePopState);
-      return () => {
-        window.removeEventListener('popstate', handlePopState);
-      };
+    if (!isAuthenticated) {
+      if (window.location.pathname !== '/admin/login') {
+        window.history.replaceState({ page: 'admin-login' }, '', '/admin/login');
+      }
+      return;
     }
-  }, [isAuthenticated]);
+
+    const targetPath = normalizeAdminPath(window.location.pathname);
+    if (
+      window.location.pathname !== targetPath ||
+      window.history.state?.page !== 'admin-dashboard'
+    ) {
+      window.history.replaceState({ page: 'admin-dashboard' }, '', targetPath);
+      window.history.pushState({ page: 'admin-dashboard' }, '', targetPath);
+    }
+
+    const handlePopState = (event) => {
+      if (authSession.isAuthenticated() && event.state?.page !== 'admin-dashboard') {
+        const safePath = normalizeAdminPath(window.location.pathname);
+        window.history.pushState({ page: 'admin-dashboard' }, '', safePath);
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [isAuthenticated, checkingAuth]);
 
   const handleLoginSuccess = (user) => {
     setCurrentUser(user);
     setIsAuthenticated(true);
-    // Thay thế lịch sử điều hướng
-    window.history.replaceState(
-      { page: 'admin-dashboard' },
-      '',
-      window.location.pathname
-    );
+    const dashboardState = { page: 'admin-dashboard', tab: 'overview' };
+    window.history.replaceState(dashboardState, '', '/admin/dashboard');
+    window.history.pushState(dashboardState, '', '/admin/dashboard');
   };
 
   const handleLogoutSuccess = () => {
     setIsAuthenticated(false);
     setCurrentUser(null);
+    window.history.replaceState({ page: 'admin-login' }, '', '/admin/login');
   };
 
   if (checkingAuth) {
