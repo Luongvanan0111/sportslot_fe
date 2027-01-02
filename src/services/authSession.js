@@ -8,6 +8,8 @@ const STORAGE_KEYS = {
   USER_INFO: 'sportslot_user_info',
 };
 
+const CLIENT_ONLY_ROLES = new Set(['user', 'owner']);
+
 export const authSession = {
   getAccessToken: () => {
     return localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN) || null;
@@ -54,10 +56,17 @@ export const authSession = {
     return Boolean(authSession.getAccessToken());
   },
 
-  isAdminOrStaff: () => {
-    const user = authSession.getUser();
-    if (!user || !Array.isArray(user.roles)) return false;
-    const lowerRoles = user.roles.map((r) => String(r).toLowerCase());
-    return lowerRoles.includes('admin') || lowerRoles.includes('staff');
+  /**
+   * Tài khoản được vào Admin Site khi có ít nhất 1 role KHÔNG thuộc {'user', 'owner'}.
+   * Nếu chỉ có 'user' và/hoặc 'owner' (hoặc không có role nào) -> trả về false.
+   */
+  canAccessAdminSite: (userOverride) => {
+    const user = userOverride !== undefined ? userOverride : authSession.getUser();
+    if (!user || !Array.isArray(user.roles) || user.roles.length === 0) {
+      return false;
+    }
+    return user.roles.some(
+      (role) => !CLIENT_ONLY_ROLES.has(String(role).toLowerCase())
+    );
   },
 };

@@ -63,7 +63,7 @@ const performRefreshToken = async () => {
 
 /**
  * Hàm apiClient chuẩn toàn ứng dụng.
- * @param {string} endpoint - Đường dẫn API (ví dụ: '/api/v1/auth/sign-in')
+ * @param {string} endpoint - Đường dẫn API (ví dụ: '/api/v1/auth/login')
  * @param {object} options - Cấu hình fetch (method, body, headers, params, v.v.)
  */
 export async function apiClient(endpoint, options = {}) {
@@ -105,7 +105,11 @@ export async function apiClient(endpoint, options = {}) {
   if (
     response.status === 401 &&
     !_retry &&
-    !endpoint.includes('/api/v1/auth/sign-in') &&
+    !endpoint.includes('/api/v1/auth/login') &&
+    !endpoint.includes('/api/v1/auth/admin/login') &&
+    !endpoint.includes('/api/v1/auth/sign-up') &&
+    !endpoint.includes('/api/v1/auth/verify-otp') &&
+    !endpoint.includes('/api/v1/auth/resend-otp') &&
     !endpoint.includes('/api/v1/auth/refresh-token') &&
     !endpoint.includes('/api/v1/auth/logout')
   ) {
@@ -161,12 +165,31 @@ export async function apiClient(endpoint, options = {}) {
         ? 'Forbidden access'
         : response.status === 404
         ? 'Resource not found'
+        : response.status === 413
+        ? 'Request payload is too large'
+        : response.status === 429
+        ? 'Too many requests. Please wait a moment and try again.'
+        : response.status === 503
+        ? 'Service temporarily unavailable. Please try again shortly.'
         : 'Request failed. Please try again.';
 
     const errorMessage = data?.message || fallbackMsg;
     const error = new Error(errorMessage);
     error.status = response.status;
     error.data = data;
+    error.errorCode = data?.error_code || null;
+    error.details = data?.details || {};
+
+    const retryAfterHeader = response.headers.get('Retry-After');
+    if (retryAfterHeader) {
+      const parsedRetry = Number.parseInt(retryAfterHeader, 10);
+      if (Number.isFinite(parsedRetry) && parsedRetry > 0) {
+        error.retryAfter = parsedRetry;
+      }
+    } else if (typeof data?.details?.retry_after === 'number') {
+      error.retryAfter = data.details.retry_after;
+    }
+
     throw error;
   }
 

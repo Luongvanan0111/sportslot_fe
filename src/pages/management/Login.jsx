@@ -1,24 +1,40 @@
 import { useState } from 'react';
 import { authService } from '../../services/auth.service';
+import { authSession } from '../../services/authSession';
+import {
+  INVALID_EMAIL_FORMAT_MSG,
+  validateInternationalEmail,
+} from '../../utils/emailValidation';
 import {
   IconLock,
-  IconUser,
+  IconMail,
   IconEye,
   IconEyeOff,
   IconAlertCircle,
 } from '../../components/icons';
 
 export default function Login({ onLoginSuccess }) {
-  const [identifier, setIdentifier] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [emailError, setEmailError] = useState('');
+  const [passwordError, setPasswordError] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!identifier.trim() || !password) {
-      setErrorMsg('Please enter both account identifier and password.');
+    const cleanEmail = email.trim().toLowerCase();
+    const nextEmailError = !cleanEmail
+      ? 'Please enter your email address.'
+      : validateInternationalEmail(cleanEmail);
+    const nextPasswordError = !password ? 'Please enter your password.' : '';
+
+    setEmailError(nextEmailError);
+    setPasswordError(nextPasswordError);
+
+    if (nextEmailError || nextPasswordError) {
+      setErrorMsg('');
       return;
     }
 
@@ -26,27 +42,27 @@ export default function Login({ onLoginSuccess }) {
     setErrorMsg('');
 
     try {
-      const data = await authService.signIn(identifier.trim(), password);
+      const data = await authService.adminLogin(cleanEmail, password);
       const user = data.user;
 
-      // Kiểm tra đặc quyền quản trị hệ thống (Admin hoặc Staff)
-      const roles = user.roles || [];
-      const hasAdminPrivilege = roles.some((role) =>
-        ['admin', 'staff'].includes(String(role).toLowerCase())
-      );
-
-      if (!hasAdminPrivilege) {
-        // Thu hồi token và từ chối truy cập
+      // Xác nhận lại quyền truy cập Admin Site (chặn tài khoản chỉ có role user/owner)
+      if (!authSession.canAccessAdminSite(user)) {
         await authService.logout();
         throw new Error('Access denied. Administrator privileges required.');
       }
 
+      setPassword('');
       if (onLoginSuccess) {
         onLoginSuccess(user);
       }
     } catch (err) {
-      // Hiển thị trực tiếp thông điệp lỗi tiếng Anh từ Backend
-      setErrorMsg(err.message || 'Login failed. Please check your credentials.');
+      if (err.message === INVALID_EMAIL_FORMAT_MSG) {
+        setEmailError(INVALID_EMAIL_FORMAT_MSG);
+        setErrorMsg('');
+      } else {
+        // Hiển thị trực tiếp thông điệp lỗi tiếng Anh từ Backend
+        setErrorMsg(err.message || 'Login failed. Please check your credentials.');
+      }
     } finally {
       setLoading(false);
     }
@@ -151,11 +167,11 @@ export default function Login({ onLoginSuccess }) {
         )}
 
         {/* Form đăng nhập */}
-        <form onSubmit={handleSubmit}>
-          {/* Input Identifier */}
+        <form onSubmit={handleSubmit} noValidate>
+          {/* Input Email */}
           <div style={{ marginBottom: '18px' }}>
             <label
-              htmlFor="identifier"
+              htmlFor="admin-email"
               style={{
                 display: 'block',
                 fontSize: '13px',
@@ -164,7 +180,7 @@ export default function Login({ onLoginSuccess }) {
                 marginBottom: '6px',
               }}
             >
-              Username or Email
+              Email Address
             </label>
             <div
               style={{
@@ -181,21 +197,31 @@ export default function Login({ onLoginSuccess }) {
                   display: 'flex',
                 }}
               >
-                <IconUser size={17} />
+                <IconMail size={17} />
               </span>
               <input
-                id="identifier"
-                type="text"
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="admin@sportslot.vn or admin"
-                autoComplete="username"
+                id="admin-email"
+                type="email"
+                value={email}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  setEmail(nextVal);
+                  if (emailError) {
+                    setEmailError(
+                      nextVal.trim() ? validateInternationalEmail(nextVal) : ''
+                    );
+                  }
+                }}
+                placeholder="Enter your email"
+                maxLength={254}
+                autoComplete="email"
                 disabled={loading}
+                aria-invalid={Boolean(emailError)}
                 style={{
                   width: '100%',
                   height: '42px',
                   backgroundColor: '#0b1329',
-                  border: '1px solid #1e293b',
+                  border: `1px solid ${emailError ? '#ef4444' : '#1e293b'}`,
                   borderRadius: '8px',
                   paddingLeft: '38px',
                   paddingRight: '12px',
@@ -205,10 +231,31 @@ export default function Login({ onLoginSuccess }) {
                   boxSizing: 'border-box',
                   transition: 'border-color 0.2s',
                 }}
-                onFocus={(e) => (e.target.style.borderColor = '#059669')}
-                onBlur={(e) => (e.target.style.borderColor = '#1e293b')}
+                onFocus={(e) =>
+                  (e.target.style.borderColor = emailError ? '#ef4444' : '#059669')
+                }
+                onBlur={(e) => {
+                  const nextErr = email.trim()
+                    ? validateInternationalEmail(email)
+                    : '';
+                  setEmailError(nextErr);
+                  e.target.style.borderColor = nextErr ? '#ef4444' : '#1e293b';
+                }}
               />
             </div>
+            {emailError && (
+              <p
+                role="alert"
+                style={{
+                  margin: '6px 0 0 0',
+                  fontSize: '12.5px',
+                  color: '#f87171',
+                  lineHeight: 1.4,
+                }}
+              >
+                {emailError}
+              </p>
+            )}
           </div>
 
           {/* Input Password */}
@@ -246,15 +293,22 @@ export default function Login({ onLoginSuccess }) {
                 id="password"
                 type={showPassword ? 'text' : 'password'}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  setPassword(nextVal);
+                  if (passwordError && nextVal) {
+                    setPasswordError('');
+                  }
+                }}
                 placeholder="Enter administrator password"
                 autoComplete="current-password"
                 disabled={loading}
+                aria-invalid={Boolean(passwordError)}
                 style={{
                   width: '100%',
                   height: '42px',
                   backgroundColor: '#0b1329',
-                  border: '1px solid #1e293b',
+                  border: `1px solid ${passwordError ? '#ef4444' : '#1e293b'}`,
                   borderRadius: '8px',
                   paddingLeft: '38px',
                   paddingRight: '40px',
@@ -264,8 +318,12 @@ export default function Login({ onLoginSuccess }) {
                   boxSizing: 'border-box',
                   transition: 'border-color 0.2s',
                 }}
-                onFocus={(e) => (e.target.style.borderColor = '#059669')}
-                onBlur={(e) => (e.target.style.borderColor = '#1e293b')}
+                onFocus={(e) =>
+                  (e.target.style.borderColor = passwordError ? '#ef4444' : '#059669')
+                }
+                onBlur={(e) =>
+                  (e.target.style.borderColor = passwordError ? '#ef4444' : '#1e293b')
+                }
               />
               <button
                 type="button"
@@ -283,6 +341,19 @@ export default function Login({ onLoginSuccess }) {
                 {showPassword ? <IconEyeOff size={18} /> : <IconEye size={18} />}
               </button>
             </div>
+            {passwordError && (
+              <p
+                role="alert"
+                style={{
+                  margin: '6px 0 0 0',
+                  fontSize: '12.5px',
+                  color: '#f87171',
+                  lineHeight: 1.4,
+                }}
+              >
+                {passwordError}
+              </p>
+            )}
           </div>
 
           {/* Submit Button */}
@@ -332,18 +403,6 @@ export default function Login({ onLoginSuccess }) {
             )}
           </button>
         </form>
-
-        {/* Footer info */}
-        <div
-          style={{
-            marginTop: '28px',
-            textAlign: 'center',
-            fontSize: '12px',
-            color: '#64748b',
-          }}
-        >
-          SportSlot Management System &bull; Secure Auth 2.0
-        </div>
       </div>
     </div>
   );
